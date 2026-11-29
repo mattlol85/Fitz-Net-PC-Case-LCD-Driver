@@ -49,6 +49,7 @@ The same scenes with the panel mounted on its side (462×1920):
 | **Clock** | Big centred time and date |
 | **Wallpaper** | Your image, GIF or video with a clock over it |
 | **CS2 HUD** | Live Counter-Strike 2 match state via Game State Integration |
+| **Agent Usage** | Claude, Codex and Antigravity five-hour and weekly limit rings, with marks that spin faster while an agent works |
 | **Claude Usage** | Claude Code session and weekly limit rings, tokens and cost, in Claude's own colours |
 | **WoW Forever** | World of Warcraft: Forever: the live zone map with your party's dots, XP, gold and session stats |
 
@@ -182,6 +183,20 @@ Disable it with `claude_limits_enabled: false` in `config.json`. When it cannot
 get a reading, `claude.limits.status_text` explains why (`NOT SIGNED IN`,
 `RATE LIMITED`, `STALE`, `OFFLINE`) and the percentages stay absent rather than
 showing a misleading zero.
+
+#### Codex and Antigravity
+
+`codex.limits.session.pct` / `week.pct` come from the `rate_limits` Codex writes
+into its session files under `~/.codex/sessions` (or `CODEX_HOME`), so they are
+only as fresh as your last Codex turn on this machine.
+
+`antigravity.limits.gemini.*` and `antigravity.limits.other.*` (Claude and GPT
+models) come from Antigravity's local hub on `127.0.0.1`, so Antigravity has to
+be running; the last reading is kept until its window resets.
+
+Both have `.session` (five-hour) and `.week` windows with `.pct`, `.resets_in`
+and `.resets_text`, plus `<agent>.limits.status_text` and `<agent>.active`. Both
+formats are undocumented; a value that cannot be read is left out.
 
 #### World of Warcraft: Forever
 

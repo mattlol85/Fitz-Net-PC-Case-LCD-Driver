@@ -1505,6 +1505,160 @@ WOW_RESTED = "#4aa3ff"
 WOW_HOSTILE = "#ff7a66"
 
 
+def _agent_usage() -> dict[str, Any]:
+    """Claude, Codex and Antigravity limit rings side by side.
+
+    One section per agent: its mark, a five-hour ring and a weekly ring. The
+    sections run across the strip in landscape and stack in portrait. Rings
+    sweep in, glide and flash on a rise, and each mark turns faster while its
+    agent is working. Antigravity's rings are the Gemini quota, with the
+    separate Claude/GPT quota on the line below.
+    """
+    # name, metric prefix, colour, mark arms, activity metric, footer
+    agents = (
+        (
+            "CLAUDE",
+            "claude",
+            CLAUDE_ORANGE,
+            8,
+            "claude.active",
+            "{claude.today.tokens:,} tokens today",
+        ),
+        ("CODEX", "codex", "#10a37f", 6, "codex.active", ""),
+        (
+            "ANTIGRAVITY",
+            "antigravity",
+            "#4c8df6",
+            4,
+            "antigravity.active",
+            "Claude/GPT  5h {antigravity.limits.other.session.pct:.0f}%"
+            "  wk {antigravity.limits.other.week.pct:.0f}%",
+        ),
+    )
+    ring = {
+        "type": "donut",
+        "font": "mono",
+        "thickness": 22,
+        "text_size": 54,
+        "sub_size": 20,
+        "track_color": CLAUDE_TRACK,
+        "text_color": CLAUDE_CREAM,
+        "sub_color": CLAUDE_DIM,
+        "warn_color": CLAUDE_WARN,
+        "critical_color": CLAUDE_CRIT,
+        # Same motion as Claude Usage; the sweep ends before the 1.1s thumbnail.
+        "sweep_in": 0.9,
+        "glide": 1.2,
+        "gain_flash": 2.5,
+        "gain_color": CLAUDE_CREAM,
+        "pulse": 0.5,
+    }
+
+    layers: list[dict[str, Any]] = []
+
+    def text(name: str, body: str, pos: list, size: int, color: str, wide: bool) -> None:
+        layers.append(
+            {
+                "type": "text",
+                "name": name,
+                "text": body,
+                "orientation": "landscape" if wide else "portrait",
+                "font": "mono",
+                "size": size,
+                "pos": pos,
+                "anchor": "top-center",
+                "align": "center",
+                "color": color,
+            }
+        )
+
+    for wide in (True, False):
+        orientation = "landscape" if wide else "portrait"
+        for index, (name, key, color, arms, active, footer) in enumerate(agents):
+            # Each agent owns a third: a column when wide, a row when tall.
+            left = index * 100 / 3 if wide else 0.0
+            top = 0.0 if wide else index * 100 / 3 + 3.5  # centred in its row
+            width = 100 / 3 if wide else 100.0
+            middle = f"{left + width / 2:.2f}%"
+            prefix = f"{key}.limits.gemini" if key == "antigravity" else f"{key}.limits"
+            layers.append(
+                {
+                    "type": "spark",
+                    "name": f"{key} mark",
+                    "orientation": orientation,
+                    "rect": [
+                        f"{left + width * 0.13:.2f}%",
+                        f"{top + (5 if wide else 2.0):.2f}%",
+                        50,
+                        50,
+                    ],
+                    "anchor": "top-center",
+                    "color": color,
+                    "arms": arms,
+                    "arm_width": 10,
+                    "taper": 0.25,
+                    "spin": 8,
+                    "active_metric": active,
+                    "active_spin": 120,
+                    "active_glow": 0.35,
+                    "breathe": 0.15,
+                }
+            )
+            title_y = f"{top + (7 if wide else 2.4):.2f}%"
+            text(f"{key} title", name, [middle, title_y], 34, CLAUDE_CREAM, wide)
+            for span, label, side in (("session", "5 HOUR", -1), ("week", "WEEK", 1)):
+                centre = f"{left + width * (0.5 + side * (0.22 if wide else 0.25)):.2f}%"
+                size = 230 if wide else 200
+                layers.append(
+                    {
+                        **ring,
+                        "name": f"{key} {span} ring",
+                        "orientation": orientation,
+                        "rect": [centre, f"{top + (20 if wide else 6.5):.2f}%", size, size],
+                        "anchor": "top-center",
+                        "color": color,
+                        "metric": f"{prefix}.{span}.pct",
+                        "text": f"{{{prefix}.{span}.pct:.0f}}%",
+                        "sub_text": label,
+                    }
+                )
+                text(
+                    f"{key} {span} resets",
+                    f"resets {{{prefix}.{span}.resets_text}}",
+                    [centre, f"{top + (73 if wide else 18.2):.2f}%"],
+                    20,
+                    CLAUDE_DIM,
+                    wide,
+                )
+            if footer:
+                footer_y = f"{top + (82 if wide else 21.5):.2f}%"
+                text(f"{key} footer", footer, [middle, footer_y], 20, CLAUDE_DIM, wide)
+            status_y = f"{top + (90 if wide else 24.5):.2f}%"
+            status = f"{{{key}.limits.status_text}}"
+            text(f"{key} status", status, [middle, status_y], 20, CLAUDE_CRIT, wide)
+
+        for edge in (1, 2):
+            at = f"{edge * 100 / 3:.2f}%"
+            layers.append(
+                {
+                    "type": "solid",
+                    "name": f"divider {edge}",
+                    "orientation": orientation,
+                    "rect": [at, "8%", 2, "84%"] if wide else ["6%", at, "88%", 2],
+                    "color": CLAUDE_PANEL,
+                }
+            )
+
+    return {
+        "version": 1,
+        "name": "Agent Usage",
+        # Matches Claude Usage: enough for the rings and marks to read as motion.
+        "fps": 15,
+        "background": CLAUDE_INK,
+        "layers": layers,
+    }
+
+
 def _wow_forever() -> dict[str, Any]:
     """World of Warcraft: Forever: the live zone map with your party on it.
 
@@ -2164,6 +2318,7 @@ DEFAULT_SCENES: dict[str, dict[str, Any]] = {
     "wallpaper": _wallpaper(),
     "cs2-hud": _cs2_hud(),
     "claude-usage": _claude_usage(),
+    "agent-usage": _agent_usage(),
     "wow-forever": _wow_forever(),
     "wow-unit-frame": _wow_unit_frame(),
     "wow-party-map": _wow_party_map(),
