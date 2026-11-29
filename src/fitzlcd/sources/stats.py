@@ -191,13 +191,20 @@ class StatsRegistry:
         cls, interval: float = POLL_INTERVAL, clock_24_hour: bool = True
     ) -> StatsRegistry:
         """Build a registry with every provider this machine can actually run."""
+        from fitzlcd.sources.agent_limits import AntigravityLimitsProvider, CodexLimitsProvider
         from fitzlcd.sources.claude_usage import ClaudeUsageProvider
 
         registry = cls(interval)
         # The clock needs nothing from the machine, so it is built directly
         # rather than through the tolerate-a-missing-sensor loop below.
         registry.add(ClockProvider(clock_24_hour))
-        for factory in (CpuMemoryProvider, NvidiaProvider, ClaudeUsageProvider):
+        for factory in (
+            CpuMemoryProvider,
+            NvidiaProvider,
+            ClaudeUsageProvider,
+            CodexLimitsProvider,
+            AntigravityLimitsProvider,
+        ):
             try:
                 registry.add(factory())
             except Exception as exc:  # noqa: BLE001 - absent hardware is normal
