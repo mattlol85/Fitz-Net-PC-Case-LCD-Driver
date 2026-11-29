@@ -164,6 +164,8 @@ KNOWN: dict[str, MetricInfo] = {
             "antigravity.limits.other.week.resets_text",
             "Antigravity Claude/GPT weekly limit resets in",
         ),
+        _m("codex.active", "Codex is working"),
+        _m("antigravity.active", "Antigravity is working"),
         _m("cs2.player.state.health", "Health", ".0f", "", True),
         _m("cs2.player.state.armor", "Armor", ".0f", "", True),
         _m("cs2.player.match_stats.kills", "Kills"),

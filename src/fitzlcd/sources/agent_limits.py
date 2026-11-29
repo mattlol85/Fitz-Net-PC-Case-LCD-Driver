@@ -17,6 +17,7 @@ share *used*. A window whose reset time has passed is omitted, not guessed.
     antigravity.limits.gemini.session.pct ...              (and .week)
     antigravity.limits.other.session.pct ...               (Claude and GPT models)
     <prefix>.limits.ok  .status_text
+    codex.active  antigravity.active      (a session file was just written)
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import os
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,8 @@ _CODEX_POLL_SECONDS = 20.0
 _CODEX_DAYS = 7
 _CODEX_FILES = 8
 _TAIL_BYTES = 512 * 1024
+_ACTIVE_SECONDS = 30.0
+_ACTIVE_POLL_SECONDS = 5.0
 _AGY_POLL_SECONDS = 60.0
 _AGY_TIMEOUT = 2.0
 _AGY_MAX_BYTES = 256 * 1024
@@ -73,6 +76,30 @@ def _publish(prefix: str, windows: Windows, now: float, empty: str) -> dict[str,
     values[f"{prefix}.limits.ok"] = ok
     values[f"{prefix}.limits.status_text"] = "" if ok else empty
     return values
+
+
+class _Activity:
+    """Was any of these files written just now? Re-checked every few seconds."""
+
+    def __init__(self, files: Callable[[], Iterable[Path]], clock: Callable[[], float]) -> None:
+        self._files = files
+        self._clock = clock
+        self._active = False
+        self._next = 0.0
+
+    def __call__(self) -> bool:
+        if time.monotonic() >= self._next:
+            self._next = time.monotonic() + _ACTIVE_POLL_SECONDS
+            since = self._clock() - _ACTIVE_SECONDS
+            self._active = False
+            try:
+                for path in self._files():
+                    if path.stat().st_mtime >= since:
+                        self._active = True
+                        break
+            except OSError as exc:
+                log.debug("activity check failed: %s", exc)
+        return self._active
 
 
 # --- Codex --------------------------------------------------------------------
@@ -140,6 +167,7 @@ class CodexLimitsProvider(MetricProvider):
         self._clock = clock
         self._windows: Windows = {}
         self._next = 0.0
+        self._active = _Activity(lambda: _newest_rollouts(self._root / "sessions"), clock)
 
     def _scan(self) -> None:
         best: tuple[float, Windows] | None = None
@@ -168,7 +196,9 @@ class CodexLimitsProvider(MetricProvider):
                 self._scan()
             except OSError as exc:
                 log.warning("codex sessions unreadable: %s", exc)
-        return _publish("codex", self._windows, self._clock(), "NO RECENT CODEX DATA")
+        values = _publish("codex", self._windows, self._clock(), "NO RECENT CODEX DATA")
+        values["codex.active"] = self._active()
+        return values
 
 
 # --- Antigravity --------------------------------------------------------------
@@ -243,7 +273,9 @@ class AntigravityLimitsProvider(MetricProvider):
         fetch: Fetch = _local_post,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._daemon = (root or Path.home() / ".gemini" / "antigravity") / "daemon"
+        root = root or Path.home() / ".gemini" / "antigravity"
+        self._daemon = root / "daemon"
+        self._active = _Activity(lambda: (root / "conversations").glob("*"), clock)
         self._fetch = fetch
         self._clock = clock
         self._windows: Windows = {}
@@ -272,4 +304,6 @@ class AntigravityLimitsProvider(MetricProvider):
                 self._poll()
             except OSError as exc:
                 log.warning("antigravity daemon folder unreadable: %s", exc)
-        return _publish("antigravity", self._windows, self._clock(), "ANTIGRAVITY NOT RUNNING")
+        values = _publish("antigravity", self._windows, self._clock(), "ANTIGRAVITY NOT RUNNING")
+        values["antigravity.active"] = self._active()
+        return values

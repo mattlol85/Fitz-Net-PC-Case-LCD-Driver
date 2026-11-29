@@ -4,7 +4,10 @@ import json
 
 import pytest
 
+from fitzlcd.render.scene import Scene
+from fitzlcd.scenes_builtin import DEFAULT_SCENES
 from fitzlcd.sources.agent_limits import AntigravityLimitsProvider, CodexLimitsProvider
+from fitzlcd.sources.catalog import KNOWN
 
 NOW = 1_800_000_000.0
 
@@ -59,7 +62,15 @@ class TestCodex:
         assert values == {
             "codex.limits.ok": False,
             "codex.limits.status_text": "NO RECENT CODEX DATA",
+            "codex.active": False,
         }
+
+    def test_active_only_while_a_rollout_is_fresh(self, tmp_path):
+        _rollout(tmp_path, _record())
+        written = next(tmp_path.rglob("*.jsonl")).stat().st_mtime
+        for later, expected in ((5, True), (300, False)):
+            provider = CodexLimitsProvider(root=tmp_path, clock=lambda now=written + later: now)
+            assert provider.read()["codex.active"] is expected
 
 
 def _hub(root, name, content):
@@ -118,3 +129,12 @@ class TestAntigravity:
         _hub(tmp_path, 1, json.dumps({"httpPort": 1, "csrfToken": "t"}))
         values = _agy(tmp_path, lambda *_: body)
         assert not any(key.endswith(".pct") for key in values)
+
+
+class TestAgentUsageScene:
+    def test_parses_and_every_ring_reads_a_known_metric(self):
+        raw = DEFAULT_SCENES["agent-usage"]
+        Scene.from_dict(raw)
+        rings = [layer for layer in raw["layers"] if layer["type"] == "donut"]
+        assert len(rings) == 12  # three agents, two windows, two orientations
+        assert {ring["metric"] for ring in rings} <= set(KNOWN)
