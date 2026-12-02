@@ -49,7 +49,7 @@ The same scenes with the panel mounted on its side (462×1920):
 | **Clock** | Big centred time and date |
 | **Wallpaper** | Your image, GIF or video with a clock over it |
 | **CS2 HUD** | Live Counter-Strike 2 match state via Game State Integration |
-| **Agent Usage** | Claude, Codex and Antigravity five-hour and weekly limit rings, with marks that spin faster while an agent works |
+| **Agent Usage** | Claude, Codex and Antigravity five-hour and weekly limit rings (plus a small wheel for Antigravity's Claude/GPT quota), with marks that spin faster while an agent works |
 | **Claude Usage** | Claude Code session and weekly limit rings, tokens and cost, in Claude's own colours |
 | **WoW Forever** | World of Warcraft: Forever: the live zone map with your party's dots, XP, gold and session stats |
 

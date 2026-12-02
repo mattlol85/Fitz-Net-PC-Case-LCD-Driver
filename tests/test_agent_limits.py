@@ -135,6 +135,10 @@ class TestAgentUsageScene:
     def test_parses_and_every_ring_reads_a_known_metric(self):
         raw = DEFAULT_SCENES["agent-usage"]
         Scene.from_dict(raw)
-        rings = [layer for layer in raw["layers"] if layer["type"] == "donut"]
+        donuts = [layer for layer in raw["layers"] if layer["type"] == "donut"]
+        wheels = [d for d in donuts if d["name"] == "claude/gpt wheel"]
+        rings = [d for d in donuts if d["name"] != "claude/gpt wheel"]
         assert len(rings) == 12  # three agents, two windows, two orientations
-        assert {ring["metric"] for ring in rings} <= set(KNOWN)
+        assert len(wheels) == 2  # the Claude/GPT quota wheel, one per orientation
+        assert {d["metric"] for d in donuts} <= set(KNOWN)
+        assert {w["metric"] for w in wheels} == {"antigravity.limits.other.session.pct"}
