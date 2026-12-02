@@ -1606,6 +1606,30 @@ def _agent_usage() -> dict[str, Any]:
             )
             title_y = f"{top + (7 if wide else 2.4):.2f}%"
             text(f"{key} title", name, [middle, title_y], 34, CLAUDE_CREAM, wide)
+            if key == "antigravity":
+                # Antigravity's separate Claude/GPT quota: a small wheel opposite
+                # the mark, tracking its five-hour window. The footer line below
+                # labels it and adds the weekly figure.
+                layers.append(
+                    {
+                        **ring,
+                        "name": "claude/gpt wheel",
+                        "orientation": orientation,
+                        "rect": [
+                            f"{left + width * 0.87:.2f}%",
+                            f"{top + (4 if wide else 1.7):.2f}%",
+                            56,
+                            56,
+                        ],
+                        "anchor": "top-center",
+                        "color": "#c9a0ff",
+                        "thickness": 8,
+                        "text_size": 17,
+                        "metric": "antigravity.limits.other.session.pct",
+                        "text": "{antigravity.limits.other.session.pct:.0f}",
+                        "sub_text": "",
+                    }
+                )
             for span, label, side in (("session", "5 HOUR", -1), ("week", "WEEK", 1)):
                 centre = f"{left + width * (0.5 + side * (0.22 if wide else 0.25)):.2f}%"
                 size = 230 if wide else 200
