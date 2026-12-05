@@ -30,6 +30,7 @@ from fitzlcd.render.motion import (
 from fitzlcd.render.scene import Scene
 from fitzlcd.scenes_builtin import DEFAULT_SCENES
 from fitzlcd.sources.claude_usage import ACTIVE_WINDOW_SECONDS, ClaudeUsageProvider
+from fitzlcd.sources.stats import POLL_INTERVAL
 
 PANEL = (1920, 462)
 
@@ -264,6 +265,100 @@ class TestRingAnimation:
         )
         restored = Scene.from_dict(json.loads(json.dumps(scene.to_dict())))
         assert restored.layers[0].to_dict() == scene.layers[0].to_dict()
+
+
+# --------------------------------------------------------------------- bars
+
+
+def _bar(**overrides) -> dict:
+    layer = {
+        "type": "gauge",
+        "metric": "test.pct",
+        "rect": [0, 0, 200, 20],
+        "radius": 0,
+        "track_color": "#00000000",
+        "color": "#FFFFFF",
+    }
+    layer.update(overrides)
+    return layer
+
+
+class TestBarAnimation:
+    def test_the_sweep_starts_empty(self):
+        scene = _scene(_bar(sweep_in=1.0))
+        assert _lit(scene, 0.0, {"test.pct": 100}) == 0
+
+    def test_the_sweep_fills_progressively(self):
+        scene = _scene(_bar(sweep_in=1.0))
+        counts = [_lit(scene, t, {"test.pct": 100}) for t in (0.2, 0.5, 0.9)]
+        assert counts == sorted(counts) and counts[0] < counts[-1]
+
+    def test_the_sweep_is_finished_by_its_end(self):
+        metrics = {"test.pct": 60}
+        assert _render(_scene(_bar(sweep_in=1.0)), 1.5, metrics) == _render(
+            _scene(_bar()), 1.5, metrics
+        )
+
+    def test_a_glide_rises_gently(self):
+        scene = _scene(_bar(glide=2.0))
+        start = _lit(scene, 0.0, {"test.pct": 0})
+        middle = _lit(scene, 0.5, {"test.pct": 100})
+        full = _lit(_scene(_bar()), 0.5, {"test.pct": 100})
+        assert start == 0 < middle < full
+
+    def test_a_glide_falls_gently(self):
+        scene = _scene(_bar(glide=2.0))
+        full = _lit(scene, 0.0, {"test.pct": 100})
+        middle = _lit(scene, 0.5, {"test.pct": 0})
+        assert full > middle > 0
+
+    def test_a_glide_settles_on_the_reading(self):
+        scene = _scene(_bar(glide=0.7))
+        _render(scene, 0.0, {"test.pct": 10})
+        for step in range(1, 24):  # 1.5 s at 15 fps
+            frame = _render(scene, step / 15, {"test.pct": 80})
+        assert frame == _render(_scene(_bar()), 0.0, {"test.pct": 80})
+
+    def test_a_clock_restart_snaps_the_glide(self):
+        scene = _scene(_bar(glide=2.0))
+        _render(scene, 0.0, {"test.pct": 0})
+        _render(scene, 10.0, {"test.pct": 100})
+        assert _render(scene, 0.1, {"test.pct": 40}) == _render(
+            _scene(_bar()), 0.1, {"test.pct": 40}
+        )
+
+    def test_missing_or_non_finite_readings_draw_only_the_track(self):
+        scene = _scene(_bar(sweep_in=1.0, glide=1.0))
+        _render(scene, 0.0, {"test.pct": 50})
+        for value in (float("nan"), float("inf"), "nan", "busy", None):
+            metrics = {} if value is None else {"test.pct": value}
+            assert _lit(scene, 1.5, metrics) == 0
+
+    def test_default_bar_is_unchanged_over_time(self):
+        scene = _scene(_bar())
+        assert _render(scene, 0.0, {"test.pct": 10}) == _render(
+            _scene(_bar()), 0.0, {"test.pct": 10}
+        )
+        assert _render(scene, 0.1, {"test.pct": 90}) == _render(
+            _scene(_bar()), 0.0, {"test.pct": 90}
+        )
+
+    def test_animation_fields_round_trip(self):
+        scene = _scene(_bar(sweep_in=0.8, glide=0.7))
+        data = scene.layers[0].to_dict()
+        assert "_motion" not in data
+        restored = Scene.from_dict(json.loads(json.dumps(scene.to_dict())))
+        assert restored.layers[0].to_dict() == data
+
+    @pytest.mark.parametrize("key", ["vitals", "rig-stats"])
+    def test_system_scenes_glide_their_bars_inside_one_poll(self, key):
+        scene = DEFAULT_SCENES[key]
+        bars = [layer for layer in scene["layers"] if layer["type"] == "gauge"]
+        assert bars
+        for bar in bars:
+            assert 0 < bar["glide"] < POLL_INTERVAL
+            assert 0 < bar["sweep_in"] <= 1.0
+        assert scene["fps"] >= 15
 
 
 # ------------------------------------------------------------------- sparks

@@ -12,6 +12,7 @@ from fitzlcd.render.colors import parse_color
 from fitzlcd.render.context import RenderContext
 from fitzlcd.render.draw import overlay
 from fitzlcd.render.geometry import ANCHORS, Length, parse_anchor, resolve_rect
+from fitzlcd.render.motion import ValueGlide, as_finite_float, ease_out_cubic
 from fitzlcd.render.scene import Field, Layer, layer_type
 
 
@@ -56,6 +57,28 @@ class GaugeLayer(Layer):
         Field("border_color", "color", "Border", "#00000000"),
         Field("vertical", "bool", "Vertical", False),
         Field("radius", "number", "Corner radius", 6, minimum=0, maximum=200, section="appearance"),
+        Field(
+            "sweep_in",
+            "number",
+            "Sweep in (s)",
+            0.0,
+            minimum=0.0,
+            maximum=5.0,
+            section="animation",
+            help="Fill from empty over this long when the scene starts. Keep at 1 s or "
+            "less so gallery thumbnails show a finished bar.",
+        ),
+        Field(
+            "glide",
+            "number",
+            "Glide (s)",
+            0.0,
+            minimum=0.0,
+            maximum=10.0,
+            section="animation",
+            help="Ease to a new reading over this long instead of jumping. Stay under "
+            "the 1 s refresh so the bar settles before the next reading lands",
+        ),
     )
 
     metric: str = "cpu.load"
@@ -68,6 +91,10 @@ class GaugeLayer(Layer):
     border_color: str = "#00000000"
     vertical: bool = False
     radius: int = 6
+    sweep_in: float = 0.0
+    glide: float = 0.0
+    #: Eased reading. Runtime state, not part of the scene document.
+    _motion: ValueGlide = field(default_factory=ValueGlide, init=False, repr=False, compare=False)
 
     @property
     def is_dynamic(self) -> bool:
@@ -81,7 +108,10 @@ class GaugeLayer(Layer):
         if w <= 0 or h <= 0:
             return
         radius = max(0, min(int(self.radius), min(w, h) // 2))
-        value = _as_float(ctx.metrics.get(self.metric))
+        # Only the bar eases; any text beside it keeps the exact reading.
+        value = self._motion.step(
+            as_finite_float(ctx.metrics.get(self.metric)), ctx.time, self.glide
+        )
 
         with overlay(canvas, (x, y, w, h)) as (_, draw):
             draw.rounded_rectangle(
@@ -94,14 +124,18 @@ class GaugeLayer(Layer):
             if value is None:
                 return  # unknown metric: an empty track beats a wrong reading
             fraction = _normalise(value, self.minimum, self.maximum)
+            if self.sweep_in > 0:
+                fraction *= ease_out_cubic(ctx.time / self.sweep_in)
             if fraction <= 0:
                 return
 
+            # Rounded, not truncated: an eased value closes in on its target from
+            # below and would otherwise sit a pixel short for seconds.
             if self.vertical:
-                filled = max(1, int(h * fraction))
+                filled = max(1, round(h * fraction))
                 box = [0, h - filled, w - 1, h - 1]
             else:
-                filled = max(1, int(w * fraction))
+                filled = max(1, round(w * fraction))
                 box = [0, 0, filled - 1, h - 1]
             draw.rounded_rectangle(box, radius=radius, fill=parse_color(self.color))
 

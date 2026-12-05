@@ -47,6 +47,13 @@ CLAUDE_WARN = "#e8b04b"
 CLAUDE_CRIT = "#e05252"
 
 
+#: Bars in the system scenes ease to each reading and fill in on start. The 1 s
+#: stats poll bounds the glide: at 0.7 s the bar settles before the next reading
+#: lands, so it moves gently without trailing the number beside it. The sweep
+#: finishes inside the gallery's 1.1 s thumbnail sample.
+BAR_MOTION: dict[str, float] = {"glide": 0.7, "sweep_in": 0.8}
+
+
 def _rig_stats() -> dict[str, Any]:
     """Two big readouts with gauges, plus the time.
 
@@ -77,6 +84,7 @@ def _rig_stats() -> dict[str, Any]:
         },
         {
             "type": "gauge",
+            **BAR_MOTION,
             "name": "cpu gauge",
             "metric": "cpu.load",
             "orientation": "landscape",
@@ -111,7 +119,7 @@ def _rig_stats() -> dict[str, Any]:
             "rect": ["36%", "45%", "28%", "45%"],
             "color": CYAN,
             "fill_color": "#00e5ff33",
-            "samples": 90,
+            "samples": 135,
         },
         {
             "type": "clock",
@@ -161,6 +169,7 @@ def _rig_stats() -> dict[str, Any]:
         },
         {
             "type": "gauge",
+            **BAR_MOTION,
             "name": "cpu gauge (tall)",
             "metric": "cpu.load",
             "orientation": "portrait",
@@ -207,7 +216,7 @@ def _rig_stats() -> dict[str, Any]:
             "rect": ["6%", "34%", "88%", "10%"],
             "color": CYAN,
             "fill_color": "#00e5ff33",
-            "samples": 90,
+            "samples": 135,
         },
         {
             "type": "text",
@@ -231,6 +240,7 @@ def _rig_stats() -> dict[str, Any]:
         },
         {
             "type": "gauge",
+            **BAR_MOTION,
             "name": "memory gauge (tall)",
             "metric": "mem.used_pct",
             "orientation": "portrait",
@@ -265,7 +275,7 @@ def _rig_stats() -> dict[str, Any]:
     return {
         "version": 1,
         "name": "Rig Stats",
-        "fps": 10,
+        "fps": 15,
         "background": INK,
         "layers": [{"type": "solid", "color": PANEL, "color2": INK}, *wide, *tall],
     }
@@ -424,6 +434,7 @@ def _vitals() -> dict[str, Any]:
             },
             {
                 "type": "gauge",
+                **BAR_MOTION,
                 "name": f"{label.lower()} bar",
                 "metric": metric,
                 "orientation": "landscape",
@@ -471,6 +482,7 @@ def _vitals() -> dict[str, Any]:
             },
             {
                 "type": "gauge",
+                **BAR_MOTION,
                 "name": f"{label.lower()} bar (tall)",
                 "metric": metric,
                 "orientation": "portrait",
@@ -482,7 +494,7 @@ def _vitals() -> dict[str, Any]:
     return {
         "version": 1,
         "name": "Vitals",
-        "fps": 5,
+        "fps": 15,
         "background": INK,
         "layers": layers,
     }
