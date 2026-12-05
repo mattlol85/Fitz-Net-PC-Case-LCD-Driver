@@ -20,6 +20,8 @@ added without touching anything above the driver layer.
   sparklines, a clock, solid/gradient fills, and a spark mark. Rings and the
   spark can animate: sweep in, glide to new readings, flash the slice a rise
   added, pulse past the warn line, and quicken while Claude Code is working.
+  Bars can sweep in and glide too, easing up and down between readings while
+  the number beside them stays exact.
 - **Nine built-in scenes** including a monospace terminal readout, flipped
   through by hand or on a timer.
 - **Live system data** from psutil and NVML: CPU, memory, disk, network, and GPU
