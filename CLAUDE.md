@@ -109,8 +109,10 @@ notional estimate). `sources/claude_limits.py` polls an **undocumented**
 endpoint for the real server-side `/usage` percentages. For the latter: the
 `User-Agent: claude-code/<version>` header is load-bearing — without it the
 endpoint throttles permanently at any interval — and there is deliberately no
-OAuth refresh flow, because rotating the refresh token could invalidate the
-user's real Claude Code login.
+OAuth refresh flow of our own, because rotating the refresh token could invalidate
+the user's real Claude Code login. An expired token is instead renewed by running
+the CLI's `/usage` (`sources/claude_cli.py`); the desktop app never updates
+`.credentials.json`, so without that the limits freeze for desktop-only use.
 
 **WoW data arrives as pixels.** `sources/wow/` reads a strip the bundled addon
 (`sources/wow/addon/FitzLCD/*.lua`) paints in the game's corner: addons have no
