@@ -29,13 +29,15 @@ PAYLOAD = {
 }
 
 
-def write_credentials(root: Path, *, expires_in_ms: float = 3_600_000) -> None:
+def write_credentials(
+    root: Path, *, expires_in_ms: float = 3_600_000, token: str = "test-token"
+) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / ".credentials.json").write_text(
         json.dumps(
             {
                 "claudeAiOauth": {
-                    "accessToken": "test-token",
+                    "accessToken": token,
                     "refreshToken": "test-refresh",
                     "expiresAt": (time.time() * 1000) + expires_in_ms,
                     "subscriptionType": "max",
@@ -76,6 +78,7 @@ def root(tmp_path: Path) -> Path:
 def make(root: Path, fetch, **kw) -> ClaudeLimitsProvider:
     kw.setdefault("cache_path", root / "cache.json")
     kw.setdefault("version", "9.9.9")
+    kw.setdefault("renew", lambda: None)  # never launch the real CLI from a test
     return ClaudeLimitsProvider(root=root, fetch=fetch, **kw)
 
 
@@ -148,8 +151,7 @@ class TestFailureModes:
         assert snap["claude.limits.status_text"] == "NOT SIGNED IN"
         assert not fetch.calls, "must not call the endpoint without a token"
 
-    def test_expired_token_does_not_attempt_a_refresh(self, root: Path):
-        """Rotating the refresh token could invalidate the user's real login."""
+    def test_expired_token_is_never_sent(self, root: Path):
         write_credentials(root, expires_in_ms=-1000)
         fetch = Recorder()
         snap = make(root, fetch).read()
@@ -193,6 +195,81 @@ class TestFailureModes:
         snap = make(root, Recorder((200, OSError("no route to host")))).read()
         assert snap["claude.limits.ok"] is False
         assert snap["claude.limits.status_text"] == "OFFLINE"
+
+
+class Renewal:
+    """Stand-in for the CLI: optionally rewrites the credentials, as a renewal would."""
+
+    def __init__(self, root: Path, *, works: bool = True) -> None:
+        self.root = root
+        self.works = works
+        self.calls = 0
+
+    def __call__(self) -> None:
+        self.calls += 1
+        if self.works:
+            write_credentials(self.root, token="renewed-token")
+
+
+def settle(provider: ClaudeLimitsProvider) -> None:
+    if provider._renewer is not None:
+        provider._renewer.join(timeout=5)
+
+
+class TestRenewal:
+    def test_expired_token_is_renewed_by_the_cli_then_used(self, root: Path):
+        write_credentials(root, expires_in_ms=-1000)
+        fetch = Recorder()
+        renew = Renewal(root)
+        provider = make(root, fetch, renew=renew)
+        provider.read()
+        settle(provider)
+
+        snap = provider.read()
+        assert renew.calls == 1
+        assert fetch.calls[0][1]["Authorization"] == "Bearer renewed-token"
+        assert snap["claude.limits.session.pct"] == 33.0
+        assert snap["claude.limits.ok"] is True
+
+    def test_failed_renewal_is_not_retried_every_poll(self, root: Path):
+        write_credentials(root, expires_in_ms=-1000)
+        renew = Renewal(root, works=False)
+        provider = make(root, Recorder(), renew=renew)
+        for _ in range(5):
+            provider._next_attempt = 0.0  # due again
+            provider.read()
+            settle(provider)
+        assert renew.calls == 1
+        assert provider.read()["claude.limits.status_text"] == "STALE"
+
+    def test_rejected_token_asks_for_renewal(self, root: Path):
+        write_credentials(root)
+        renew = Renewal(root)
+        provider = make(root, Recorder((401, "{}"), (200, PAYLOAD)), renew=renew)
+        provider.read()
+        settle(provider)
+
+        assert renew.calls == 1
+        assert provider.read()["claude.limits.session.pct"] == 33.0
+
+    def test_env_token_is_left_alone(self, root: Path, monkeypatch):
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "from-env")
+        renew = Renewal(root)
+        provider = make(root, Recorder((401, "{}")), renew=renew)
+        provider.read()
+        settle(provider)
+        assert renew.calls == 0
+
+    def test_a_crashing_renewal_is_contained(self, root: Path):
+        write_credentials(root, expires_in_ms=-1000)
+
+        def boom() -> None:
+            raise RuntimeError("no")
+
+        provider = make(root, Recorder(), renew=boom)
+        provider.read()
+        settle(provider)
+        assert provider.read()["claude.limits.ok"] is False
 
 
 class TestCache:

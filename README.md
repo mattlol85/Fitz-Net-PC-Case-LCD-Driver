@@ -179,6 +179,14 @@ real server-side utilisation percentages — the same numbers `/usage` shows —
 fetched from the endpoint `/usage` itself queries, using the OAuth token Claude
 Code already stores locally. Fetching them is a metadata call and costs no tokens.
 
+This works whether you use Claude Code in a terminal or in the Claude desktop
+app. That stored token expires after a few hours, and the desktop app signs in
+separately without renewing it, so FitzLCD then runs `claude -p /usage` once in
+the background (no model call, no tokens) to let Claude Code renew its own
+sign-in. It uses the installed CLI, or the copy bundled with the desktop app. If
+you have only ever signed in to the desktop app, sign the CLI in once
+(`claude auth login`).
+
 That endpoint is **undocumented and throttles hard**, so the provider polls every
 5 minutes (never below 3), caches to disk across restarts, and backs off on 429.
 Disable it with `claude_limits_enabled: false` in `config.json`. When it cannot

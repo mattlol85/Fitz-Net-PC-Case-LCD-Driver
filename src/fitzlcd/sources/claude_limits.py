@@ -31,6 +31,10 @@ Not staying under the rate limit is the main way this goes wrong. See
 ``User-Agent`` header is not cosmetic: without ``claude-code/<version>`` the
 endpoint drops you into an aggressively throttled bucket that 429s at any
 polling interval and does not recover.
+
+The token expires after a few hours and only the Claude Code CLI renews the file
+it is read from - the desktop app does not. An expired or rejected token is
+handed back to the CLI to renew (:mod:`fitzlcd.sources.claude_cli`).
 """
 
 from __future__ import annotations
@@ -47,6 +51,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from fitzlcd.sources.claude_cli import renew_sign_in
 from fitzlcd.sources.stats import MetricProvider
 
 log = logging.getLogger(__name__)
@@ -58,6 +63,8 @@ OAUTH_BETA = "oauth-2025-04-20"
 _MIN_POLL_SECONDS = 180.0
 #: 3 -> 6 -> 12 -> 15 minutes, then held, until a success resets it.
 _BACKOFF_SECONDS = (180.0, 360.0, 720.0, 900.0)
+#: A sign-in that could not be renewed is not retried sooner than this.
+_RENEW_COOLDOWN_SECONDS = 900.0
 #: Past this age a cached reading is labelled stale rather than shown as current.
 _STALE_AFTER_SECONDS = 900.0
 #: Only used if the real client version cannot be discovered locally.
@@ -203,6 +210,7 @@ class ClaudeLimitsProvider(MetricProvider):
         cache_path: Path | None = None,
         fetch: Fetch | None = None,
         version: str | None = None,
+        renew: Callable[[], None] = renew_sign_in,
     ) -> None:
         self._root = root or _claude_dir()
         try:
@@ -211,6 +219,9 @@ class ClaudeLimitsProvider(MetricProvider):
             self._poll_seconds = _MIN_POLL_SECONDS
         self._fetch = fetch or _http_get
         self._version = version
+        self._renew = renew
+        self._renewer: threading.Thread | None = None
+        self._next_renewal = 0.0  # monotonic
 
         self._lock = threading.Lock()
         self._payload: dict[str, Any] | None = None
@@ -289,6 +300,33 @@ class ClaudeLimitsProvider(MetricProvider):
         self._next_attempt = time.monotonic() + delay
         log.warning("claude limits: backing off %.0fs", delay)
 
+    def _start_renewal(self, rejected: str) -> None:
+        """Have the CLI renew the sign-in, off-thread so other metrics keep moving."""
+        if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            return  # the token did not come from the file the CLI renews
+        if time.monotonic() < self._next_renewal:
+            return
+        if self._renewer is not None and self._renewer.is_alive():
+            return
+        self._next_renewal = time.monotonic() + _RENEW_COOLDOWN_SECONDS
+        self._renewer = threading.Thread(
+            target=self._renew_and_retry, args=(rejected,), name="claude-renew", daemon=True
+        )
+        self._renewer.start()
+
+    def _renew_and_retry(self, rejected: str) -> None:
+        try:
+            self._renew()
+            token, expires_at = read_access_token(self._root)
+        except Exception as exc:  # noqa: BLE001 - thread boundary
+            log.warning("claude limits: sign-in renewal failed (%s)", exc)
+            return
+        if token is None or token == rejected:
+            log.warning("claude limits: sign-in not renewed; run `claude` and /login")
+        elif expires_at is None or expires_at > time.time():
+            log.info("claude limits: sign-in renewed")
+            self._next_attempt = 0.0  # fetch on the next read
+
     def _poll(self) -> None:
         token, expires_at = read_access_token(self._root)
         if token is None:
@@ -299,15 +337,13 @@ class ClaudeLimitsProvider(MetricProvider):
             return
 
         if expires_at is not None and expires_at <= time.time():
-            # Deliberately no refresh: rotating the refresh token here could
-            # invalidate the user's real Claude Code login. Claude Code renews it
-            # during normal use and we re-read the file next tick.
+            # We never refresh it ourselves: rotating the refresh token here could
+            # invalidate the user's real login. The CLI does that, and safely.
             if self._status != "STALE":  # log the transition, not every poll
-                log.warning(
-                    "claude limits: access token expired; waiting for Claude Code to renew it"
-                )
+                log.info("claude limits: access token expired; asking Claude Code to renew it")
             self._status = "STALE"
             self._next_attempt = time.monotonic() + self._poll_seconds
+            self._start_renewal(token)
             return
 
         try:
@@ -321,6 +357,11 @@ class ClaudeLimitsProvider(MetricProvider):
         if status == 429:
             self._status = "RATE LIMITED"
             self._back_off()
+            return
+        if status == 401:
+            self._status = "STALE"
+            self._back_off()
+            self._start_renewal(token)
             return
         if status != 200:
             log.debug("claude limits: HTTP %s", status)
